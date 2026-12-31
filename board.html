@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>실시간 방명록</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #f4f6f8;
+      color: #222;
+      padding: 24px 16px;
+    }
+    .container {
+      max-width: 640px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 1.6rem;
+      margin-bottom: 16px;
+      text-align: center;
+    }
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      margin-bottom: 20px;
+    }
+    .form-group {
+      margin-bottom: 12px;
+    }
+    label {
+      display: block;
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    input, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: inherit;
+    }
+    textarea {
+      resize: vertical;
+      min-height: 80px;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      background-color: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled {
+      background-color: #93c5fd;
+      cursor: not-allowed;
+    }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 0.85rem;
+      color: #6b7280;
+    }
+    .refresh-btn {
+      width: auto;
+      padding: 6px 12px;
+      font-size: 0.85rem;
+      background-color: #e5e7eb;
+      color: #374151;
+    }
+    .entry {
+      border-bottom: 1px solid #f0f0f0;
+      padding: 14px 0;
+    }
+    .entry:last-child {
+      border-bottom: none;
+    }
+    .entry-header {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .entry-name {
+      font-weight: 700;
+      color: #111827;
+    }
+    .entry-time {
+      font-size: 0.8rem;
+      color: #9ca3af;
+    }
+    .entry-message {
+      white-space: pre-wrap;
+      line-height: 1.5;
+      color: #374151;
+    }
+    .status-text {
+      text-align: center;
+      color: #6b7280;
+      padding: 24px 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>실시간 방명록</h1>
+
+    <div class="card">
+      <form id="guestbookForm">
+        <div class="form-group">
+          <label for="name">이름</label>
+          <input type="text" id="name" placeholder="이름 또는 닉네임" maxlength="30" required />
+        </div>
+        <div class="form-group">
+          <label for="message">내용</label>
+          <textarea id="message" placeholder="방명록 메시지를 남겨주세요." maxlength="300" required></textarea>
+        </div>
+        <button type="submit" id="submitBtn">남기기</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <span id="lastUpdated">불러오는 중...</span>
+        <button type="button" class="refresh-btn" id="refreshBtn">새로고침</button>
+      </div>
+      <div id="entryList">
+        <p class="status-text">방명록을 불러오고 있습니다...</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 3단계에서 복사한 GAS 웹 앱 URL을 아래에 붙여넣으세요.
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbzXNHp5pusgRl-uUKmmlMnudmGRqYbdCNe2mnV3I0iZsKjjDQUxApteXAQFQzKyKVAsOQ/exec';
+
+    const form = document.getElementById('guestbookForm');
+    const nameInput = document.getElementById('name');
+    const messageInput = document.getElementById('message');
+    const submitBtn = document.getElementById('submitBtn');
+    const entryList = document.getElementById('entryList');
+    const lastUpdated = document.getElementById('lastUpdated');
+    const refreshBtn = document.getElementById('refreshBtn');
+
+    // 방명록 목록 불러오기
+    async function loadEntries() {
+      try {
+        const response = await fetch(GAS_URL);
+        const result = await response.json();
+
+        if (result.status !== 'success') {
+          throw new Error(result.message || '데이터 조회 실패');
+        }
+
+        renderEntries(result.data);
+        const now = new Date().toLocaleTimeString('ko-KR');
+        lastUpdated.textContent = `최근 갱신: ${now} (10초마다 자동 갱신)`;
+      } catch (error) {
+        console.error(error);
+        entryList.innerHTML = '<p class="status-text">데이터를 불러오지 못했습니다. URL과 배포 권한을 확인해 주세요.</p>';
+      }
+    }
+
+    // 화면 렌더링 (XSS 방지를 위해 textContent 사용)
+    function renderEntries(entries) {
+      entryList.innerHTML = '';
+
+      if (!entries || entries.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'status-text';
+        empty.textContent = '아직 작성된 방명록이 없습니다. 첫 글을 남겨보세요!';
+        entryList.appendChild(empty);
+        return;
+      }
+
+      entries.forEach(item => {
+        const entryEl = document.createElement('div');
+        entryEl.className = 'entry';
+
+        const headerEl = document.createElement('div');
+        headerEl.className = 'entry-header';
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'entry-name';
+        nameEl.textContent = item.name;
+
+        const timeEl = document.createElement('span');
+        timeEl.className = 'entry-time';
+        timeEl.textContent = item.timestamp;
+
+        const msgEl = document.createElement('p');
+        msgEl.className = 'entry-message';
+        msgEl.textContent = item.message;
+
+        headerEl.appendChild(nameEl);
+        headerEl.appendChild(timeEl);
+        entryEl.appendChild(headerEl);
+        entryEl.appendChild(msgEl);
+        entryList.appendChild(entryEl);
+      });
+    }
+
+    // 방명록 등록
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = nameInput.value.trim();
+      const message = messageInput.value.trim();
+      if (!name || !message) return;
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = '저장 중...';
+
+      try {
+        // CORS 사전 요청(Preflight)을 피하기 위해 text/plain으로 전송
+        const response = await fetch(GAS_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ name, message })
+        });
+        const result = await response.json();
+
+        if (result.status === 'success') {
+          nameInput.value = '';
+          messageInput.value = '';
+          await loadEntries();
+        } else {
+          alert(result.message || '저장에 실패했습니다.');
+        }
+      } catch (error) {
+        console.error(error);
+        alert('전송 중 오류가 발생했습니다.');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = '남기기';
+      }
+    });
+
+    refreshBtn.addEventListener('click', loadEntries);
+
+    // 초기 로드 및 10초마다 자동 새로고침
+    loadEntries();
+    setInterval(loadEntries, 10000);
+  </script>
+</body>
+</html>
